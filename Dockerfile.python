@@ -1,0 +1,10 @@
+FROM python:3.11-slim-bookworm
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp
+RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu "torch>=2.5,<3" \
+    && pip install --no-cache-dir "numpy>=1.26,<3" "scikit-learn>=1.5,<2" "xgboost>=2.1,<4" \
+    && apt-get update && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+COPY python_recipe.py ./
+USER 10001:10001
+ENTRYPOINT ["python", "/app/python_recipe.py"]

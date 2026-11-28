@@ -1,0 +1,95 @@
+name: ForgeML CI
+on: [push, pull_request, workflow_call]
+permissions:
+  contents: read
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: |
+          for source in *.js; do node --check "$source" || exit; done
+          python -m py_compile python_recipe.py
+          npm install --package-lock-only
+          npm audit --audit-level=high
+  dashboard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --no-save @playwright/test
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          node server.js &
+          server_pid=$!
+          trap 'kill "$server_pid"' EXIT
+          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8787/health
+          npx playwright test .github/dashboard.spec.cjs
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm test
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build --scale worker=2 -d
+        env:
+          FORGE_TOKEN: ci-only-token
+      - run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8787/health; then exit 0; fi
+            sleep 1
+          done
+          docker compose logs
+          exit 1
+        env:
+          FORGE_TOKEN: ci-only-token
+      - if: always()
+        run: docker compose down -v
+        env:
+          FORGE_TOKEN: ci-only-token
+  python-container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: docker build -f Dockerfile.python -t forgeml-python:test .
+      - run: npm test
+        env:
+          FORGE_TEST_IMAGE: forgeml-python:test
+  distributed-storage:
+    runs-on: ubuntu-latest
+    env:
+      FORGE_TOKEN: ci-only-token
+      FORGE_POSTGRES_PASSWORD: ci-only-postgres
+      FORGE_S3_ACCESS_KEY: forge-ci
+      FORGE_S3_SECRET_KEY: ci-only-minio
+      FORGE_TEST_DATABASE_URL: postgresql://forge:ci-only-postgres@127.0.0.1:55432/forge
+      FORGE_TEST_S3_URL: http://127.0.0.1:59000
+      FORGE_S3_BUCKET: forge
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install
+      - run: docker compose -f compose.yaml -f compose.distributed.yaml up -d --wait postgres minio
+      - run: docker compose -f compose.yaml -f compose.distributed.yaml run --rm minio-init
+      - run: node --test repository.test.js artifact-store.test.js
+      - if: always()
+        run: docker compose -f compose.yaml -f compose.distributed.yaml down -v
