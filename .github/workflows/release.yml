@@ -1,0 +1,23 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+  release:
+    needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: git merge-base --is-ancestor HEAD origin/main
+      - run: git archive --format=zip --output=ForgeML.zip HEAD
+      - run: gh release create "$GITHUB_REF_NAME" ForgeML.zip --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

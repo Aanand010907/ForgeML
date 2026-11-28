@@ -1,0 +1,24 @@
+services:
+  coordinator:
+    build: .
+    environment:
+      FORGE_HOST: 0.0.0.0
+      FORGE_TOKEN: ${FORGE_TOKEN:?Set FORGE_TOKEN in your environment}
+      FORGE_DB: /data/forgeml.sqlite
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - forge-data:/data
+    restart: unless-stopped
+  worker:
+    build: .
+    command: ["node", "worker.js"]
+    environment:
+      FORGE_URL: http://coordinator:8787
+      FORGE_TOKEN: ${FORGE_TOKEN:?Set FORGE_TOKEN in your environment}
+      FORGE_CPU_UNITS: "${FORGE_CPU_UNITS:-1}"
+    depends_on:
+      - coordinator
+    restart: unless-stopped
+volumes:
+  forge-data:
